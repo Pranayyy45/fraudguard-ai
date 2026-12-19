@@ -1,0 +1,84 @@
+{
+  "best_model_name": "XGBoost",
+  "optimal_threshold": 0.9918,
+  "feature_names": [
+    "Time",
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7",
+    "V8",
+    "V9",
+    "V10",
+    "V11",
+    "V12",
+    "V13",
+    "V14",
+    "V15",
+    "V16",
+    "V17",
+    "V18",
+    "V19",
+    "V20",
+    "V21",
+    "V22",
+    "V23",
+    "V24",
+    "V25",
+    "V26",
+    "V27",
+    "V28",
+    "Amount"
+  ],
+  "scaled_columns": [
+    "Time",
+    "Amount"
+  ],
+  "all_model_results": [
+    {
+      "model_name": "XGBoost",
+      "threshold": 0.9918,
+      "pr_auc": 0.8115,
+      "precision": 0.931,
+      "recall": 0.7297,
+      "f1_score": 0.8182,
+      "confusion_matrix": {
+        "true_negative": 42644,
+        "false_positive": 4,
+        "false_negative": 20,
+        "true_positive": 54
+      }
+    },
+    {
+      "model_name": "Random Forest",
+      "threshold": 0.6896,
+      "pr_auc": 0.8028,
+      "precision": 0.9483,
+      "recall": 0.7432,
+      "f1_score": 0.8333,
+      "confusion_matrix": {
+        "true_negative": 42645,
+        "false_positive": 3,
+        "false_negative": 19,
+        "true_positive": 55
+      }
+    },
+    {
+      "model_name": "Logistic Regression",
+      "threshold": 1.0,
+      "pr_auc": 0.7923,
+      "precision": 0.931,
+      "recall": 0.7297,
+      "f1_score": 0.8182,
+      "confusion_matrix": {
+        "true_negative": 42644,
+        "false_positive": 4,
+        "false_negative": 20,
+        "true_positive": 54
+      }
+    }
+  ]
+}
