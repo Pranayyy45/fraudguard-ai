@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { TopHeader } from "./utils/TopHeader";
 import { QuickActions } from "./components/QuickActions";
+import { AlertsView } from "./components/AlertsView";
 import {
   getSavedAccounts,
   getSavedTheme,
@@ -26,14 +27,10 @@ interface SummaryData {
 }
 
 export default function App() {
-  // Theme state
   const [theme, setTheme] = useState<ThemeMode>(getSavedTheme());
-
-  // Navigation state
   const [activePage, setActivePage] = useState<Page>("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Auth & Multi-Account state
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(
     getSavedAccounts()
   );
@@ -45,14 +42,12 @@ export default function App() {
   );
   const [showAuthScreen, setShowAuthScreen] = useState<boolean>(!token);
 
-  // Auth form state
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Dashboard data state
   const [summary, setSummary] = useState<SummaryData>({
     total_scanned: 0,
     normal_count: 0,
@@ -62,12 +57,10 @@ export default function App() {
   const [alerts, setAlerts] = useState<any[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
-  // Apply theme on load & change
   useEffect(() => {
     setSavedTheme(theme);
   }, [theme]);
 
-  // Fetch dashboard data whenever token changes
   useEffect(() => {
     if (!token) {
       setShowAuthScreen(true);
@@ -109,12 +102,10 @@ export default function App() {
     fetchDashboardData();
   }, [token]);
 
-  // Toggle dark/light theme
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
-  // Handle Login / Register
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
@@ -166,7 +157,6 @@ export default function App() {
     }
   };
 
-  // Switch between saved accounts
   const handleSwitchAccount = (account: SavedAccount) => {
     switchToAccount(account);
     setActiveEmail(account.email);
@@ -175,7 +165,6 @@ export default function App() {
     setActivePage("dashboard");
   };
 
-  // Add another account
   const handleAddAccount = () => {
     setAuthError("");
     setIsRegister(false);
@@ -184,7 +173,6 @@ export default function App() {
     setShowAuthScreen(true);
   };
 
-  // Log out active account (and switch to next saved account if one exists)
   const handleLogout = (emailToRemove: string) => {
     const remaining = removeAccount(emailToRemove);
     setSavedAccounts(remaining);
@@ -202,7 +190,6 @@ export default function App() {
     }
   };
 
-  // Page Titles
   const pageTitles: Record<Page, string> = {
     dashboard: "Analytics Overview",
     scanner: "Risk Scanner",
@@ -210,7 +197,6 @@ export default function App() {
     alerts: `Fraud Alerts (${alerts.length})`,
   };
 
-  // Auth Screen View
   if (showAuthScreen || !token) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 px-4 transition-colors">
@@ -311,7 +297,6 @@ export default function App() {
     );
   }
 
-  // Main Authenticated App Layout
   const navItems: { id: Page; label: string; icon: string }[] = [
     { id: "dashboard", label: "Dashboard", icon: "📊" },
     { id: "scanner", label: "Risk Scanner", icon: "🔍" },
@@ -321,7 +306,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/50 md:hidden"
@@ -329,7 +313,6 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 transform border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 transition-transform md:static md:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
@@ -371,7 +354,6 @@ export default function App() {
         </nav>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <TopHeader
           title={pageTitles[activePage]}
@@ -454,20 +436,7 @@ export default function App() {
             </div>
           )}
 
-          {activePage === "alerts" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <h2 className="text-lg font-semibold mb-4">Fraud Alerts</h2>
-              {alerts.length === 0 ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  No suspicious transactions flagged yet.
-                </p>
-              ) : (
-                <pre className="text-xs overflow-auto rounded-lg bg-slate-100 p-4 dark:bg-slate-800">
-                  {JSON.stringify(alerts, null, 2)}
-                </pre>
-              )}
-            </div>
-          )}
+          {activePage === "alerts" && <AlertsView alerts={alerts} />}
         </main>
       </div>
     </div>

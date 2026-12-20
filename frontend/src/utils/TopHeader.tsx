@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { SavedAccount, ThemeMode } from "./storage";
+import type { SavedAccount, ThemeMode } from "./storage";
 
 interface TopHeaderProps {
   title: string;
