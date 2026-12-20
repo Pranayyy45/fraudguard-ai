@@ -1,514 +1,475 @@
-import { useEffect, useState } from "react";
-import { ShieldAlert, LayoutDashboard, ScanSearch, Bell, LogOut, Upload } from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
-import api from "./services/api";
-import type { AnalyticsSummary, FraudAlert, Transaction, User } from "./types";
+import React, { useEffect, useState } from "react";
+import axios from "axios";
+import { TopHeader } from "./utils/TopHeader";
+import { QuickActions } from "./components/QuickActions";
+import {
+  getSavedAccounts,
+  getSavedTheme,
+  removeAccount,
+  saveAccount,
+  type SavedAccount,
+  setSavedTheme,
+  switchToAccount,
+  type ThemeMode,
+} from "./utils/storage";
 
-type Tab = "dashboard" | "scanner" | "batch" | "alerts";
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "https://fraudguard-ai-6byx.onrender.com";
+
+type Page = "dashboard" | "scanner" | "batch" | "alerts";
+
+interface SummaryData {
+  total_scanned?: number;
+  normal_count?: number;
+  suspicious_count?: number;
+  model_name?: string;
+}
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem("fraudguard_token"));
-  const [user, setUser] = useState<User | null>(null);
-  const [tab, setTab] = useState<Tab>("dashboard");
+  // Theme state
+  const [theme, setTheme] = useState<ThemeMode>(getSavedTheme());
 
-  // Auth state
+  // Navigation state
+  const [activePage, setActivePage] = useState<Page>("dashboard");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Auth & Multi-Account state
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(
+    getSavedAccounts()
+  );
+  const [token, setToken] = useState<string | null>(
+    localStorage.getItem("token")
+  );
+  const [activeEmail, setActiveEmail] = useState<string>(
+    getSavedAccounts()[0]?.email || ""
+  );
+  const [showAuthScreen, setShowAuthScreen] = useState<boolean>(!token);
+
+  // Auth form state
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState("");
-  const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
 
-  // Data state
-  const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [alerts, setAlerts] = useState<FraudAlert[]>([]);
+  // Dashboard data state
+  const [summary, setSummary] = useState<SummaryData>({
+    total_scanned: 0,
+    normal_count: 0,
+    suspicious_count: 0,
+    model_name: "XGBoost",
+  });
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
 
-  // Single Scanner state
-  const [timeVal, setTimeVal] = useState("406");
-  const [amountVal, setAmountVal] = useState("149.62");
-  const [v1, setV1] = useState("-1.3598");
-  const [v4, setV4] = useState("1.3781");
-  const [v14, setV14] = useState("-0.3111");
-  const [v17, setV17] = useState("0.2079");
-  const [scanResult, setScanResult] = useState<Transaction | null>(null);
-  const [scanLoading, setScanLoading] = useState(false);
-
-  // Batch CSV state
-  const [batchFile, setBatchFile] = useState<File | null>(null);
-  const [batchLoading, setBatchLoading] = useState(false);
-  const [batchSummary, setBatchSummary] = useState<{
-    total_processed: number;
-    suspicious_flagged: number;
-    normal_count: number;
-  } | null>(null);
-  const [batchError, setBatchError] = useState("");
-
-  const loadData = async () => {
-    try {
-      const [meRes, sumRes, txRes, alertRes] = await Promise.all([
-        api.get<User>("/auth/me"),
-        api.get<AnalyticsSummary>("/analytics/summary"),
-        api.get<Transaction[]>("/transactions"),
-        api.get<FraudAlert[]>("/alerts"),
-      ]);
-      setUser(meRes.data);
-      setSummary(sumRes.data);
-      setTransactions(txRes.data);
-      setAlerts(alertRes.data);
-    } catch {
-      handleLogout();
-    }
-  };
-
+  // Apply theme on load & change
   useEffect(() => {
-    if (token) {
-      loadData();
+    setSavedTheme(theme);
+  }, [theme]);
+
+  // Fetch dashboard data whenever token changes
+  useEffect(() => {
+    if (!token) {
+      setShowAuthScreen(true);
+      return;
     }
+
+    const fetchDashboardData = async () => {
+      setDataLoading(true);
+      const headers = { Authorization: `Bearer ${token}` };
+
+      try {
+        const [meRes, summaryRes, alertsRes] = await Promise.all([
+          axios.get(`${API_BASE_URL}/api/v1/auth/me`, { headers }),
+          axios.get(`${API_BASE_URL}/api/v1/dashboard/summary`, { headers }),
+          axios.get(`${API_BASE_URL}/api/v1/alerts`, { headers }),
+        ]);
+
+        if (meRes.data?.email) {
+          setActiveEmail(meRes.data.email);
+          setSavedAccounts(saveAccount(meRes.data.email, token));
+        }
+
+        if (summaryRes.data) {
+          setSummary(summaryRes.data);
+        }
+
+        if (Array.isArray(alertsRes.data)) {
+          setAlerts(alertsRes.data);
+        }
+      } catch (err: any) {
+        if (err?.response?.status === 401) {
+          handleLogout(activeEmail);
+        }
+      } finally {
+        setDataLoading(false);
+      }
+    };
+
+    fetchDashboardData();
   }, [token]);
 
-  const handleAuth = async (e: React.FormEvent) => {
+  // Toggle dark/light theme
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  // Handle Login / Register
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
+    setAuthLoading(true);
+
     try {
-      if (isRegister) {
-        await api.post("/auth/register", { email, full_name: fullName, password });
+      const endpoint = isRegister
+        ? "/api/v1/auth/register"
+        : "/api/v1/auth/login";
+
+      const response = await axios.post(`${API_BASE_URL}${endpoint}`, {
+        email,
+        password,
+      });
+
+      const newToken = response.data?.access_token || response.data?.token;
+
+      if (newToken) {
+        const updated = saveAccount(email, newToken);
+        setSavedAccounts(updated);
+        setActiveEmail(email);
+        setToken(newToken);
+        setShowAuthScreen(false);
+        setEmail("");
+        setPassword("");
+      } else if (isRegister) {
+        setIsRegister(false);
+        setAuthError("Account created! Please log in.");
       }
-      const form = new URLSearchParams();
-      form.append("username", email);
-      form.append("password", password);
-      const res = await api.post<{ access_token: string }>("/auth/login", form, {
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      });
-      localStorage.setItem("fraudguard_token", res.data.access_token);
-      setToken(res.data.access_token);
     } catch (err: any) {
-      setAuthError(err?.response?.data?.detail || "Authentication failed. Is FastAPI running?");
-    }
-  };
+      const status = err?.response?.status;
+      const detail = err?.response?.data?.detail;
 
-  const handleLogout = () => {
-    localStorage.removeItem("fraudguard_token");
-    setToken(null);
-    setUser(null);
-  };
-
-  const handleScan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setScanLoading(true);
-    try {
-      const payload = {
-        Time: parseFloat(timeVal) || 0,
-        Amount: parseFloat(amountVal) || 0,
-        V1: parseFloat(v1) || 0,
-        V4: parseFloat(v4) || 0,
-        V14: parseFloat(v14) || 0,
-        V17: parseFloat(v17) || 0,
-      };
-      const res = await api.post<Transaction>("/predictions/single", payload);
-      setScanResult(res.data);
-      await loadData();
+      if (detail) {
+        setAuthError(
+          typeof detail === "string" ? detail : JSON.stringify(detail)
+        );
+      } else if (status === 401) {
+        setAuthError("Invalid email or password.");
+      } else if (status === 400) {
+        setAuthError("Account already exists. Please log in instead.");
+      } else {
+        setAuthError(
+          "Server is waking up or unreachable. Please wait 30 seconds and try again."
+        );
+      }
     } finally {
-      setScanLoading(false);
+      setAuthLoading(false);
     }
   };
 
-  const handleBatchUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!batchFile) return;
-    setBatchLoading(true);
-    setBatchError("");
-    try {
-      const formData = new FormData();
-      formData.append("file", batchFile);
-      const res = await api.post("/predictions/batch", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      setBatchSummary(res.data);
-      await loadData();
-    } catch (err: any) {
-      setBatchError(err?.response?.data?.detail || "Batch upload failed.");
-    } finally {
-      setBatchLoading(false);
+  // Switch between saved accounts
+  const handleSwitchAccount = (account: SavedAccount) => {
+    switchToAccount(account);
+    setActiveEmail(account.email);
+    setToken(account.token);
+    setShowAuthScreen(false);
+    setActivePage("dashboard");
+  };
+
+  // Add another account
+  const handleAddAccount = () => {
+    setAuthError("");
+    setIsRegister(false);
+    setEmail("");
+    setPassword("");
+    setShowAuthScreen(true);
+  };
+
+  // Log out active account (and switch to next saved account if one exists)
+  const handleLogout = (emailToRemove: string) => {
+    const remaining = removeAccount(emailToRemove);
+    setSavedAccounts(remaining);
+
+    if (remaining.length > 0) {
+      const next = remaining[0];
+      localStorage.setItem("token", next.token);
+      setActiveEmail(next.email);
+      setToken(next.token);
+    } else {
+      localStorage.removeItem("token");
+      setActiveEmail("");
+      setToken(null);
+      setShowAuthScreen(true);
     }
   };
 
-  const handleAlertUpdate = async (id: number, status: "REVIEWED_SAFE" | "CONFIRMED_SUSPICIOUS") => {
-    await api.patch(`/alerts/${id}`, {
-      review_status: status,
-      reviewer_notes: `Marked as ${status} via dashboard`,
-    });
-    await loadData();
+  // Page Titles
+  const pageTitles: Record<Page, string> = {
+    dashboard: "Analytics Overview",
+    scanner: "Risk Scanner",
+    batch: "Batch CSV Upload",
+    alerts: `Fraud Alerts (${alerts.length})`,
   };
 
-  if (!token) {
+  // Auth Screen View
+  if (showAuthScreen || !token) {
     return (
-      <div className="auth-wrap">
-        <div className="card auth-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-            <ShieldAlert size={28} color="#60a5fa" />
-            <h2>FraudGuard AI</h2>
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 px-4 transition-colors">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                🛡️ FraudGuard AI
+              </h1>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                {isRegister
+                  ? "Create your account"
+                  : "Sign in to the Fraud Detection Dashboard"}
+              </p>
+            </div>
+            <button
+              onClick={handleToggleTheme}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
+            </button>
           </div>
-          <p style={{ color: "var(--muted)", marginBottom: 20, fontSize: "0.9rem" }}>
-            {isRegister ? "Create an analyst account" : "Sign in to the Fraud Detection Dashboard"}
-          </p>
+
           {authError && (
-            <div style={{ color: "#f87171", marginBottom: 12, fontSize: "0.85rem" }}>{authError}</div>
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-400">
+              {authError}
+            </div>
           )}
-          <form onSubmit={handleAuth}>
-            {isRegister && (
-              <>
-                <label>Full Name</label>
-                <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-              </>
-            )}
-            <label>Email</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <label>Password</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            <button className="btn" style={{ width: "100%", marginTop: 8 }} type="submit">
-              {isRegister ? "Register & Login" : "Login"}
+
+          <form onSubmit={handleAuthSubmit} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
+            >
+              {authLoading
+                ? "Connecting to server..."
+                : isRegister
+                ? "Register & Login"
+                : "Login"}
             </button>
           </form>
-          <button
-            className="nav-btn"
-            style={{ justifyContent: "center", marginTop: 12 }}
-            onClick={() => setIsRegister(!isRegister)}
-          >
-            {isRegister ? "Already have an account? Sign in" : "Need an account? Register"}
-          </button>
+
+          <div className="mt-5 flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsRegister((prev) => !prev);
+                setAuthError("");
+              }}
+              className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              {isRegister
+                ? "Already have an account? Login"
+                : "Need an account? Register"}
+            </button>
+
+            {token && (
+              <button
+                type="button"
+                onClick={() => setShowAuthScreen(false)}
+                className="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                ← Back to active dashboard ({activeEmail})
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
-  const chartData = [
-    { name: "Normal", count: summary?.normal_transactions || 0, color: "#10b981" },
-    { name: "Suspicious", count: summary?.suspicious_transactions || 0, color: "#ef4444" },
+  // Main Authenticated App Layout
+  const navItems: { id: Page; label: string; icon: string }[] = [
+    { id: "dashboard", label: "Dashboard", icon: "📊" },
+    { id: "scanner", label: "Risk Scanner", icon: "🔍" },
+    { id: "batch", label: "Batch CSV Upload", icon: "📤" },
+    { id: "alerts", label: `Fraud Alerts (${alerts.length})`, icon: "🚨" },
   ];
 
   return (
-    <div className="layout">
-      <aside className="sidebar">
-        <div className="brand" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <ShieldAlert size={22} /> FraudGuard AI
-        </div>
-        <button className={`nav-btn ${tab === "dashboard" ? "active" : ""}`} onClick={() => setTab("dashboard")}>
-          <LayoutDashboard size={18} /> Dashboard
-        </button>
-        <button className={`nav-btn ${tab === "scanner" ? "active" : ""}`} onClick={() => setTab("scanner")}>
-          <ScanSearch size={18} /> Risk Scanner
-        </button>
-        <button className={`nav-btn ${tab === "batch" ? "active" : ""}`} onClick={() => setTab("batch")}>
-          <Upload size={18} /> Batch CSV Upload
-        </button>
-        <button className={`nav-btn ${tab === "alerts" ? "active" : ""}`} onClick={() => setTab("alerts")}>
-          <Bell size={18} /> Fraud Alerts ({alerts.filter((a) => a.review_status === "PENDING").length})
-        </button>
-        <div style={{ marginTop: "auto", borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-          <div style={{ fontSize: "0.85rem", color: "var(--muted)", marginBottom: 8 }}>
-            {user?.full_name || user?.email}
-          </div>
-          <button className="nav-btn" onClick={handleLogout}>
-            <LogOut size={18} /> Logout
+    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 transform border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 transition-transform md:static md:translate-x-0 ${
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <span className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center gap-2">
+            🛡️ FraudGuard AI
+          </span>
+          <button
+            className="md:hidden text-slate-500"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            ✕
           </button>
         </div>
+
+        <nav className="p-3 space-y-1">
+          {navItems.map((item) => {
+            const isActive = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActivePage(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition ${
+                  isActive
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                <span>{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </aside>
 
-      <main className="main">
-        {tab === "dashboard" && (
-          <>
-            <h1 style={{ marginBottom: 20 }}>Analytics Overview</h1>
-            <div className="grid-4">
-              <div className="card">
-                <div className="kpi-label">Total Scanned</div>
-                <div className="kpi-val">{summary?.total_transactions ?? 0}</div>
-              </div>
-              <div className="card">
-                <div className="kpi-label">Normal Transactions</div>
-                <div className="kpi-val" style={{ color: "var(--success)" }}>
-                  {summary?.normal_transactions ?? 0}
-                </div>
-              </div>
-              <div className="card">
-                <div className="kpi-label">Suspicious Flagged</div>
-                <div className="kpi-val" style={{ color: "var(--danger)" }}>
-                  {summary?.suspicious_transactions ?? 0}
-                </div>
-              </div>
-              <div className="card">
-                <div className="kpi-label">Active ML Model</div>
-                <div className="kpi-val" style={{ fontSize: "1.1rem", marginTop: 8 }}>
-                  {summary?.best_model || "Loaded"}
-                </div>
-              </div>
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopHeader
+          title={pageTitles[activePage]}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          activeEmail={activeEmail}
+          savedAccounts={savedAccounts}
+          onSwitchAccount={handleSwitchAccount}
+          onAddAccount={handleAddAccount}
+          onLogout={handleLogout}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
+
+        <main className="flex-1 p-6 max-w-6xl w-full mx-auto">
+          {dataLoading && (
+            <div className="mb-4 text-sm text-blue-600 dark:text-blue-400">
+              Syncing with backend...
             </div>
+          )}
 
-            <div className="card">
-              <h3 style={{ marginBottom: 16 }}>Prediction Distribution</h3>
-              <div style={{ height: 240 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData}>
-                    <XAxis dataKey="name" stroke="#94a3b8" />
-                    <YAxis stroke="#94a3b8" allowDecimals={false} />
-                    <Tooltip />
-                    <Bar dataKey="count" radius={[8, 8, 0, 0]}>
-                      {chartData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.color} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+          {activePage === "dashboard" && (
+            <>
+              <QuickActions onNavigate={setActivePage} />
 
-            {summary?.model_metrics && summary.model_metrics.length > 0 && (
-              <div className="card">
-                <h3 style={{ marginBottom: 16 }}>Model Evaluation Metrics</h3>
-                <table>
-                  <thead>
-                    <tr>
-                      {Object.keys(summary.model_metrics[0]).map((key) => (
-                        <th key={key}>{key.toUpperCase()}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.model_metrics.map((row, idx) => (
-                      <tr key={idx}>
-                        {Object.values(row).map((val, cIdx) => (
-                          <td key={cIdx}>
-                            {typeof val === "number" ? val.toFixed(4) : String(val)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            <div className="card">
-              <h3 style={{ marginBottom: 16 }}>Recent Transactions</h3>
-              <table>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Amount ($)</th>
-                    <th>Risk Score</th>
-                    <th>Status</th>
-                    <th>Model</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} style={{ color: "var(--muted)" }}>
-                        No transactions scanned yet. Open the Risk Scanner tab to run one.
-                      </td>
-                    </tr>
-                  ) : (
-                    transactions.map((tx) => (
-                      <tr key={tx.id}>
-                        <td>#{tx.id}</td>
-                        <td>${tx.amount.toFixed(2)}</td>
-                        <td>{(tx.risk_score * 100).toFixed(2)}%</td>
-                        <td>
-                          <span className={`badge ${tx.prediction_label === "SUSPICIOUS" ? "badge-suspicious" : "badge-normal"}`}>
-                            {tx.prediction_label}
-                          </span>
-                        </td>
-                        <td style={{ color: "var(--muted)" }}>{tx.model_version}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {tab === "scanner" && (
-          <>
-            <h1 style={{ marginBottom: 20 }}>Single Transaction Risk Scanner</h1>
-            <div className="grid-2">
-              <div className="card">
-                <form onSubmit={handleScan}>
-                  <label>Time (seconds since first transaction)</label>
-                  <input value={timeVal} onChange={(e) => setTimeVal(e.target.value)} required />
-                  <label>Amount ($)</label>
-                  <input value={amountVal} onChange={(e) => setAmountVal(e.target.value)} required />
-                  <div className="grid-2">
-                    <div>
-                      <label>V1 (PCA)</label>
-                      <input value={v1} onChange={(e) => setV1(e.target.value)} />
-                    </div>
-                    <div>
-                      <label>V4 (PCA)</label>
-                      <input value={v4} onChange={(e) => setV4(e.target.value)} />
-                    </div>
-                    <div>
-                      <label>V14 (PCA)</label>
-                      <input value={v14} onChange={(e) => setV14(e.target.value)} />
-                    </div>
-                    <div>
-                      <label>V17 (PCA)</label>
-                      <input value={v17} onChange={(e) => setV17(e.target.value)} />
-                    </div>
-                  </div>
-                  <button className="btn" type="submit" disabled={scanLoading} style={{ width: "100%" }}>
-                    {scanLoading ? "Analyzing..." : "Analyze Transaction Risk"}
-                  </button>
-                </form>
-              </div>
-
-              <div className="card">
-                <h3 style={{ marginBottom: 16 }}>Latest Prediction Result</h3>
-                {!scanResult ? (
-                  <p style={{ color: "var(--muted)" }}>
-                    Submit a transaction on the left to score it with your trained ML model.
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Total Scanned
                   </p>
-                ) : (
-                  <div>
-                    <div style={{ marginBottom: 12 }}>
-                      <span className={`badge ${scanResult.prediction_label === "SUSPICIOUS" ? "badge-suspicious" : "badge-normal"}`}>
-                        {scanResult.prediction_label}
-                      </span>
-                    </div>
-                    <div className="kpi-label">Fraud Probability</div>
-                    <div className="kpi-val" style={{ marginBottom: 16 }}>
-                      {(scanResult.risk_score * 100).toFixed(2)}%
-                    </div>
-                    <p style={{ color: "var(--muted)", fontSize: "0.9rem" }}>
-                      Model: <strong>{scanResult.model_version}</strong>
-                    </p>
-                    <p style={{ color: "var(--muted)", fontSize: "0.9rem", marginTop: 6 }}>
-                      Amount: <strong>${scanResult.amount.toFixed(2)}</strong>
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-
-        {tab === "batch" && (
-          <>
-            <h1 style={{ marginBottom: 20 }}>Batch CSV Upload</h1>
-            <div className="grid-2">
-              <div className="card">
-                <form onSubmit={handleBatchUpload}>
-                  <label>Select Transaction CSV (must include Time, Amount)</label>
-                  <input
-                    type="file"
-                    accept=".csv"
-                    onChange={(e) => setBatchFile(e.target.files?.[0] || null)}
-                    required
-                  />
-                  {batchError && (
-                    <div style={{ color: "#f87171", marginBottom: 12, fontSize: "0.85rem" }}>
-                      {batchError}
-                    </div>
-                  )}
-                  <button className="btn" type="submit" disabled={batchLoading || !batchFile} style={{ width: "100%" }}>
-                    {batchLoading ? "Scoring CSV..." : "Upload & Scan Batch"}
-                  </button>
-                </form>
-              </div>
-
-              <div className="card">
-                <h3 style={{ marginBottom: 16 }}>Batch Results</h3>
-                {!batchSummary ? (
-                  <p style={{ color: "var(--muted)" }}>
-                    Upload a CSV file (up to 500 rows) to score transactions in bulk and automatically generate alerts.
+                  <p className="mt-2 text-3xl font-bold">
+                    {summary.total_scanned ?? 0}
                   </p>
-                ) : (
-                  <div className="grid-4" style={{ marginBottom: 0 }}>
-                    <div>
-                      <div className="kpi-label">Processed</div>
-                      <div className="kpi-val">{batchSummary.total_processed}</div>
-                    </div>
-                    <div>
-                      <div className="kpi-label">Normal</div>
-                      <div className="kpi-val" style={{ color: "var(--success)" }}>
-                        {batchSummary.normal_count}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="kpi-label">Suspicious</div>
-                      <div className="kpi-val" style={{ color: "var(--danger)" }}>
-                        {batchSummary.suspicious_flagged}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </>
-        )}
+                </div>
 
-        {tab === "alerts" && (
-          <>
-            <h1 style={{ marginBottom: 20 }}>Fraud Alerts Review Queue</h1>
-            <div className="card">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Alert ID</th>
-                    <th>Transaction ID</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {alerts.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} style={{ color: "var(--muted)" }}>
-                        No suspicious alerts flagged yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    alerts.map((a) => (
-                      <tr key={a.id}>
-                        <td>#{a.id}</td>
-                        <td>Tx #{a.transaction_id}</td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              a.review_status === "PENDING"
-                                ? "badge-pending"
-                                : a.review_status === "REVIEWED_SAFE"
-                                ? "badge-normal"
-                                : "badge-suspicious"
-                            }`}
-                          >
-                            {a.review_status}
-                          </span>
-                        </td>
-                        <td style={{ display: "flex", gap: 8 }}>
-                          <button
-                            className="btn btn-success"
-                            style={{ padding: "6px 10px", fontSize: "0.8rem" }}
-                            onClick={() => handleAlertUpdate(a.id, "REVIEWED_SAFE")}
-                          >
-                            Mark Safe
-                          </button>
-                          <button
-                            className="btn btn-danger"
-                            style={{ padding: "6px 10px", fontSize: "0.8rem" }}
-                            onClick={() => handleAlertUpdate(a.id, "CONFIRMED_SUSPICIOUS")}
-                          >
-                            Confirm Fraud
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Normal Transactions
+                  </p>
+                  <p className="mt-2 text-3xl font-bold text-emerald-600 dark:text-emerald-400">
+                    {summary.normal_count ?? 0}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Suspicious Flagged
+                  </p>
+                  <p className="mt-2 text-3xl font-bold text-red-600 dark:text-red-400">
+                    {summary.suspicious_count ?? 0}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Active ML Model
+                  </p>
+                  <p className="mt-2 text-2xl font-bold">
+                    {summary.model_name || "XGBoost"}
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activePage === "scanner" && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <h2 className="text-lg font-semibold mb-2">Risk Scanner</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Connect your existing Risk Scanner form component here.
+              </p>
             </div>
-          </>
-        )}
-      </main>
+          )}
+
+          {activePage === "batch" && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <h2 className="text-lg font-semibold mb-2">Batch CSV Upload</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Connect your existing Batch CSV Upload component here.
+              </p>
+            </div>
+          )}
+
+          {activePage === "alerts" && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <h2 className="text-lg font-semibold mb-4">Fraud Alerts</h2>
+              {alerts.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  No suspicious transactions flagged yet.
+                </p>
+              ) : (
+                <pre className="text-xs overflow-auto rounded-lg bg-slate-100 p-4 dark:bg-slate-800">
+                  {JSON.stringify(alerts, null, 2)}
+                </pre>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
