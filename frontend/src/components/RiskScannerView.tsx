@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import axios from "axios";
+import { RiskExplanationCard } from "./RiskExplanationCard";
 
 interface RiskScannerViewProps {
   apiBaseUrl: string;
@@ -14,6 +15,7 @@ interface ScanResult {
   probability?: number;
   risk_score?: number;
   label?: string;
+  reasons?: string[];
 }
 
 const NORMAL_PRESET = {
@@ -102,7 +104,6 @@ export const RiskScannerView: React.FC<RiskScannerViewProps> = ({
     }
   };
 
-  // Extract probability cleanly (0 to 1)
   const rawProb =
     result?.fraud_probability ?? result?.probability ?? result?.risk_score ?? 0;
   const probNormalized = rawProb > 1 ? rawProb / 100 : rawProb;
@@ -265,54 +266,67 @@ export const RiskScannerView: React.FC<RiskScannerViewProps> = ({
         </div>
       )}
 
-      {/* Prediction Result Card */}
+      {/* Prediction Result Card + Explainable Risk Signals */}
       {result && (
-        <div
-          className={`rounded-2xl border p-6 shadow-sm ${
-            isFlagged
-              ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-900/20"
-              : "border-emerald-300 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-900/20"
-          }`}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Scan Result
-              </p>
-              <h3
-                className={`mt-1 text-2xl font-bold ${
-                  isFlagged
-                    ? "text-red-700 dark:text-red-400"
-                    : "text-emerald-700 dark:text-emerald-400"
-                }`}
-              >
-                {isFlagged ? "Suspicious / Flagged" : "Normal Transaction"}
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                Evaluated against your{" "}
-                <span className="font-semibold">
-                  {(threshold * 100).toFixed(0)}%
-                </span>{" "}
-                sensitivity threshold.
-              </p>
-            </div>
+        <>
+          <div
+            className={`rounded-2xl border p-6 shadow-sm ${
+              isFlagged
+                ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-900/20"
+                : "border-emerald-300 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-900/20"
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Scan Result
+                </p>
+                <h3
+                  className={`mt-1 text-2xl font-bold ${
+                    isFlagged
+                      ? "text-red-700 dark:text-red-400"
+                      : "text-emerald-700 dark:text-emerald-400"
+                  }`}
+                >
+                  {isFlagged ? "Suspicious / Flagged" : "Normal Transaction"}
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  Evaluated against your{" "}
+                  <span className="font-semibold">
+                    {(threshold * 100).toFixed(0)}%
+                  </span>{" "}
+                  sensitivity threshold.
+                </p>
+              </div>
 
-            <div className="text-left sm:text-right">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Fraud Probability
-              </p>
-              <p
-                className={`text-3xl font-bold font-mono ${
-                  isFlagged
-                    ? "text-red-700 dark:text-red-400"
-                    : "text-emerald-700 dark:text-emerald-400"
-                }`}
-              >
-                {(probNormalized * 100).toFixed(1)}%
-              </p>
+              <div className="text-left sm:text-right">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Fraud Probability
+                </p>
+                <p
+                  className={`text-3xl font-bold font-mono ${
+                    isFlagged
+                      ? "text-red-700 dark:text-red-400"
+                      : "text-emerald-700 dark:text-emerald-400"
+                  }`}
+                >
+                  {(probNormalized * 100).toFixed(1)}%
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+
+          <RiskExplanationCard
+            amount={parseFloat(amount) || 0}
+            time={parseFloat(time) || 0}
+            v1={parseFloat(v1) || 0}
+            v2={parseFloat(v2) || 0}
+            v3={parseFloat(v3) || 0}
+            v4={parseFloat(v4) || 0}
+            isFlagged={isFlagged}
+            reasons={result.reasons}
+          />
+        </>
       )}
     </div>
   );

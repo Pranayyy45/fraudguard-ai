@@ -4,6 +4,8 @@ import { TopHeader } from "./utils/TopHeader";
 import { QuickActions } from "./components/QuickActions";
 import { AlertsView } from "./components/AlertsView";
 import { RiskScannerView } from "./components/RiskScannerView";
+import { BatchUploadView } from "./components/BatchUploadView";
+import { AnalyticsOverview } from "./components/AnalyticsOverview";
 import {
   getSavedAccounts,
   getSavedTheme,
@@ -62,45 +64,45 @@ export default function App() {
     setSavedTheme(theme);
   }, [theme]);
 
+  const fetchDashboardData = async (activeToken: string) => {
+    setDataLoading(true);
+    const headers = { Authorization: `Bearer ${activeToken}` };
+
+    try {
+      const [meRes, summaryRes, alertsRes] = await Promise.all([
+        axios.get(`${API_BASE_URL}/api/v1/auth/me`, { headers }),
+        axios.get(`${API_BASE_URL}/api/v1/dashboard/summary`, { headers }),
+        axios.get(`${API_BASE_URL}/api/v1/alerts`, { headers }),
+      ]);
+
+      if (meRes.data?.email) {
+        setActiveEmail(meRes.data.email);
+        setSavedAccounts(saveAccount(meRes.data.email, activeToken));
+      }
+
+      if (summaryRes.data) {
+        setSummary(summaryRes.data);
+      }
+
+      if (Array.isArray(alertsRes.data)) {
+        setAlerts(alertsRes.data);
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        handleLogout(activeEmail);
+      }
+    } finally {
+      setDataLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!token) {
       setShowAuthScreen(true);
       return;
     }
 
-    const fetchDashboardData = async () => {
-      setDataLoading(true);
-      const headers = { Authorization: `Bearer ${token}` };
-
-      try {
-        const [meRes, summaryRes, alertsRes] = await Promise.all([
-          axios.get(`${API_BASE_URL}/api/v1/auth/me`, { headers }),
-          axios.get(`${API_BASE_URL}/api/v1/dashboard/summary`, { headers }),
-          axios.get(`${API_BASE_URL}/api/v1/alerts`, { headers }),
-        ]);
-
-        if (meRes.data?.email) {
-          setActiveEmail(meRes.data.email);
-          setSavedAccounts(saveAccount(meRes.data.email, token));
-        }
-
-        if (summaryRes.data) {
-          setSummary(summaryRes.data);
-        }
-
-        if (Array.isArray(alertsRes.data)) {
-          setAlerts(alertsRes.data);
-        }
-      } catch (err: any) {
-        if (err?.response?.status === 401) {
-          handleLogout(activeEmail);
-        }
-      } finally {
-        setDataLoading(false);
-      }
-    };
-
-    fetchDashboardData();
+    fetchDashboardData(token);
   }, [token]);
 
   const handleToggleTheme = () => {
@@ -416,6 +418,12 @@ export default function App() {
                   </p>
                 </div>
               </div>
+
+              <AnalyticsOverview
+                summary={summary}
+                alerts={alerts}
+                onViewAlerts={() => setActivePage("alerts")}
+              />
             </>
           )}
 
@@ -423,17 +431,16 @@ export default function App() {
             <RiskScannerView
               apiBaseUrl={API_BASE_URL}
               token={token}
-              onScanComplete={() => setActivePage("scanner")}
+              onScanComplete={() => fetchDashboardData(token)}
             />
           )}
 
           {activePage === "batch" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <h2 className="text-lg font-semibold mb-2">Batch CSV Upload</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Connect your existing Batch CSV Upload component here.
-              </p>
-            </div>
+            <BatchUploadView
+              apiBaseUrl={API_BASE_URL}
+              token={token}
+              onUploadComplete={() => fetchDashboardData(token)}
+            />
           )}
 
           {activePage === "alerts" && <AlertsView alerts={alerts} />}
