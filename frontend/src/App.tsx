@@ -3,6 +3,7 @@ import axios from "axios";
 import { TopHeader } from "./utils/TopHeader";
 import { QuickActions } from "./components/QuickActions";
 import { AlertsView } from "./components/AlertsView";
+import { RiskScannerView } from "./components/RiskScannerView";
 import {
   getSavedAccounts,
   getSavedTheme,
@@ -419,12 +420,11 @@ export default function App() {
           )}
 
           {activePage === "scanner" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <h2 className="text-lg font-semibold mb-2">Risk Scanner</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Connect your existing Risk Scanner form component here.
-              </p>
-            </div>
+            <RiskScannerView
+              apiBaseUrl={API_BASE_URL}
+              token={token}
+              onScanComplete={() => setActivePage("scanner")}
+            />
           )}
 
           {activePage === "batch" && (
