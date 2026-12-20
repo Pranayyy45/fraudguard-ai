@@ -5,3 +5,8 @@ ml/dataset/
 venv/
 ml/dataset/
 *.csv
+
+.env
+venv/
+ml/dataset/
+*.csv
