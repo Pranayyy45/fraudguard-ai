@@ -1,7 +1,10 @@
 ﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+# ... (keep all your other imports here)
 
-app = FastAPI(title="FraudGuard AI API")
+app = FastAPI(...)   # <-- Find this line
+
+# <-- Paste / replace the CORSMiddleware block RIGHT HERE:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -13,4 +16,5 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# --- Keep all your existing router imports and app.include_router(...) lines below ---
+
+# ... (keep all your app.include_router(...) and route lines below)
