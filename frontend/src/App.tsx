@@ -1,452 +1,434 @@
-import { LoginPage } from "./pages/LoginPage";
 import React, { useEffect, useState } from "react";
-import axios from "axios";
-import { TopHeader } from "./utils/TopHeader";
-import { QuickActions } from "./components/QuickActions";
-import { AlertsView } from "./components/AlertsView";
-import { RiskScannerView } from "./components/RiskScannerView";
-import { BatchUploadView } from "./components/BatchUploadView";
-import { AnalyticsOverview } from "./components/AnalyticsOverview";
 import {
-  getSavedAccounts,
-  getSavedTheme,
-  removeAccount,
-  saveAccount,
-  type SavedAccount,
-  setSavedTheme,
-  switchToAccount,
-  type ThemeMode,
-} from "./utils/storage";
+  ShieldCheck,
+  LogOut,
+  Sun,
+  Moon,
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Search,
+  RefreshCw,
+} from "lucide-react";
+import { LoginPage } from "./pages/LoginPage";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "https://fraudguard-ai-6byx.onrender.com";
+const API_BASE =
+  import.meta.env.VITE_API_URL || "https://fraudguard-ai-backend.onrender.com";
 
-type Page = "dashboard" | "scanner" | "batch" | "alerts";
+interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  role: string;
+}
 
-interface SummaryData {
-  total_scanned?: number;
-  normal_count?: number;
-  suspicious_count?: number;
-  model_name?: string;
+interface Summary {
+  total_transactions: number;
+  normal_transactions: number;
+  suspicious_transactions: number;
+  suspicious_percentage: number;
+  best_model?: string;
+}
+
+interface PredictionResult {
+  id?: number;
+  risk_score: number;
+  prediction_label: string;
+  model_version: string;
+  reasons?: string[];
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<ThemeMode>(getSavedTheme());
-  const [activePage, setActivePage] = useState<Page>("dashboard");
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(
-    getSavedAccounts()
+  const [token, setToken] = useState<string | null>(() =>
+    localStorage.getItem("fg_token")
   );
-  const [token, setToken] = useState<string | null>(
-    localStorage.getItem("token")
-  );
-  const [activeEmail, setActiveEmail] = useState<string>(
-    getSavedAccounts()[0]?.email || ""
-  );
-  const [showAuthScreen, setShowAuthScreen] = useState<boolean>(!token);
-
-  const [isRegister, setIsRegister] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authLoading, setAuthLoading] = useState(false);
-
-  const [summary, setSummary] = useState<SummaryData>({
-    total_scanned: 0,
-    normal_count: 0,
-    suspicious_count: 0,
-    model_name: "XGBoost",
+  const [user, setUser] = useState<User | null>(null);
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    const saved = localStorage.getItem("fg_theme");
+    return saved ? saved === "dark" : true;
   });
-  const [alerts, setAlerts] = useState<any[]>([]);
-  const [dataLoading, setDataLoading] = useState(false);
 
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Dashboard state
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [timeVal, setTimeVal] = useState("406");
+  const [amountVal, setAmountVal] = useState("149.62");
+  const [v1Val, setV1Val] = useState("-1.3598");
+  const [v2Val, setV2Val] = useState("-0.0727");
+  const [v3Val, setV3Val] = useState("2.5363");
+  const [v4Val, setV4Val] = useState("1.3781");
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanResult, setScanResult] = useState<PredictionResult | null>(null);
+
+  // Sync theme class on <html>
   useEffect(() => {
-    setSavedTheme(theme);
-  }, [theme]);
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add("dark");
+      root.classList.remove("light");
+      localStorage.setItem("fg_theme", "dark");
+    } else {
+      root.classList.remove("dark");
+      root.classList.add("light");
+      localStorage.setItem("fg_theme", "light");
+    }
+  }, [isDark]);
 
-  const fetchDashboardData = async (activeToken: string) => {
-    setDataLoading(true);
-    const headers = { Authorization: `Bearer ${activeToken}` };
-
+  // Fetch user profile & summary when authenticated
+  const fetchDashboard = async (authToken: string) => {
     try {
-      const [meRes, summaryRes, alertsRes] = await Promise.all([
-        axios.get(`${API_BASE_URL}/api/v1/auth/me`, { headers }),
-        axios.get(`${API_BASE_URL}/api/v1/dashboard/summary`, { headers }),
-        axios.get(`${API_BASE_URL}/api/v1/alerts`, { headers }),
+      const headers = { Authorization: `Bearer ${authToken}` };
+      const [meRes, sumRes] = await Promise.all([
+        fetch(`${API_BASE}/api/v1/auth/me`, { headers }),
+        fetch(`${API_BASE}/api/v1/analytics/summary`, { headers }),
       ]);
 
-      if (meRes.data?.email) {
-        setActiveEmail(meRes.data.email);
-        setSavedAccounts(saveAccount(meRes.data.email, activeToken));
+      if (!meRes.ok) {
+        handleLogout();
+        return;
       }
 
-      if (summaryRes.data) {
-        setSummary(summaryRes.data);
-      }
+      const meData = await meRes.json();
+      setUser(meData);
 
-      if (Array.isArray(alertsRes.data)) {
-        setAlerts(alertsRes.data);
+      if (sumRes.ok) {
+        const sumData = await sumRes.json();
+        setSummary(sumData);
       }
-    } catch (err: any) {
-      if (err?.response?.status === 401) {
-        handleLogout(activeEmail);
-      }
-    } finally {
-      setDataLoading(false);
+    } catch {
+      // Keep session; backend may be waking up
     }
   };
 
   useEffect(() => {
-    if (!token) {
-      setShowAuthScreen(true);
-      return;
+    if (token) {
+      fetchDashboard(token);
     }
-
-    fetchDashboardData(token);
   }, [token]);
 
-  const handleToggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  };
-
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError("");
-    setAuthLoading(true);
-
+  const handleLogin = async (email: string, password: string) => {
+    setLoading(true);
+    setError(null);
     try {
-      const endpoint = isRegister
-        ? "/api/v1/auth/register"
-        : "/api/v1/auth/login";
+      const formBody = new URLSearchParams();
+      formBody.append("username", email);
+      formBody.append("password", password);
 
-      const response = await axios.post(`${API_BASE_URL}${endpoint}`, {
-        email,
-        password,
+      const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: formBody.toString(),
       });
 
-      const newToken = response.data?.access_token || response.data?.token;
-
-      if (newToken) {
-        const updated = saveAccount(email, newToken);
-        setSavedAccounts(updated);
-        setActiveEmail(email);
-        setToken(newToken);
-        setShowAuthScreen(false);
-        setEmail("");
-        setPassword("");
-      } else if (isRegister) {
-        setIsRegister(false);
-        setAuthError("Account created! Please log in.");
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Invalid email or password");
       }
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const detail = err?.response?.data?.detail;
 
-      if (detail) {
-        setAuthError(
-          typeof detail === "string" ? detail : JSON.stringify(detail)
-        );
-      } else if (status === 401) {
-        setAuthError("Invalid email or password.");
-      } else if (status === 400) {
-        setAuthError("Account already exists. Please log in instead.");
-      } else {
-        setAuthError(
-          "Server is waking up or unreachable. Please wait 30 seconds and try again."
-        );
+      localStorage.setItem("fg_token", data.access_token);
+      setToken(data.access_token);
+    } catch (err: any) {
+      setError(err.message || "Login failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegister = async (
+    email: string,
+    password: string,
+    fullName: string
+  ) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          password,
+          full_name: fullName,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Registration failed");
+      }
+
+      // Auto-login right after registering
+      await handleLogin(email, password);
+    } catch (err: any) {
+      setError(err.message || "Registration failed. Please try again.");
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("fg_token");
+    setToken(null);
+    setUser(null);
+    setSummary(null);
+    setScanResult(null);
+    setError(null);
+  };
+
+  const handleScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setScanLoading(true);
+    setScanResult(null);
+
+    try {
+      const payload: Record<string, number> = {
+        Time: parseFloat(timeVal) || 0,
+        Amount: parseFloat(amountVal) || 0,
+        V1: parseFloat(v1Val) || 0,
+        V2: parseFloat(v2Val) || 0,
+        V3: parseFloat(v3Val) || 0,
+        V4: parseFloat(v4Val) || 0,
+      };
+      for (let i = 5; i <= 28; i++) {
+        payload[`V${i}`] = 0;
+      }
+
+      const res = await fetch(`${API_BASE}/api/v1/predict`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setScanResult(data);
+        fetchDashboard(token);
       }
     } finally {
-      setAuthLoading(false);
+      setScanLoading(false);
     }
   };
 
-  const handleSwitchAccount = (account: SavedAccount) => {
-    switchToAccount(account);
-    setActiveEmail(account.email);
-    setToken(account.token);
-    setShowAuthScreen(false);
-    setActivePage("dashboard");
-  };
-
-  const handleAddAccount = () => {
-    setAuthError("");
-    setIsRegister(false);
-    setEmail("");
-    setPassword("");
-    setShowAuthScreen(true);
-  };
-
-  const handleLogout = (emailToRemove: string) => {
-    const remaining = removeAccount(emailToRemove);
-    setSavedAccounts(remaining);
-
-    if (remaining.length > 0) {
-      const next = remaining[0];
-      localStorage.setItem("token", next.token);
-      setActiveEmail(next.email);
-      setToken(next.token);
-    } else {
-      localStorage.removeItem("token");
-      setActiveEmail("");
-      setToken(null);
-      setShowAuthScreen(true);
-    }
-  };
-
-  const pageTitles: Record<Page, string> = {
-    dashboard: "Analytics Overview",
-    scanner: "Risk Scanner",
-    batch: "Batch CSV Upload",
-    alerts: `Fraud Alerts (${alerts.length})`,
-  };
-
-  if (showAuthScreen || !token) {
+  // Unauthenticated view -> New Command Center LoginPage
+  if (!token) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 px-4 transition-colors">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                🛡️ FraudGuard AI
-              </h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                {isRegister
-                  ? "Create your account"
-                  : "Sign in to the Fraud Detection Dashboard"}
-              </p>
-            </div>
-            <button
-              onClick={handleToggleTheme}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              {theme === "dark" ? "☀️" : "🌙"}
-            </button>
-          </div>
-
-          {authError && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-400">
-              {authError}
-            </div>
-          )}
-
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                Email
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              {authLoading
-                ? "Connecting to server..."
-                : isRegister
-                ? "Register & Login"
-                : "Login"}
-            </button>
-          </form>
-
-          <div className="mt-5 flex flex-col items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIsRegister((prev) => !prev);
-                setAuthError("");
-              }}
-              className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
-            >
-              {isRegister
-                ? "Already have an account? Login"
-                : "Need an account? Register"}
-            </button>
-
-            {token && (
-              <button
-                type="button"
-                onClick={() => setShowAuthScreen(false)}
-                className="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
-              >
-                ← Back to active dashboard ({activeEmail})
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+      <LoginPage
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+        loading={loading}
+        error={error}
+      />
     );
   }
 
-  const navItems: { id: Page; label: string; icon: string }[] = [
-    { id: "dashboard", label: "Dashboard", icon: "📊" },
-    { id: "scanner", label: "Risk Scanner", icon: "🔍" },
-    { id: "batch", label: "Batch CSV Upload", icon: "📤" },
-    { id: "alerts", label: `Fraud Alerts (${alerts.length})`, icon: "🚨" },
-  ];
-
+  // Authenticated Dashboard view
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
+    <div
+      className={`min-h-screen transition-colors duration-300 ${
+        isDark
+          ? "dark bg-[#050816] text-slate-100"
+          : "light bg-slate-100 text-slate-900"
+      }`}
+    >
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-slate-950/75 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-white shadow-md shadow-sky-500/25">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold tracking-tight leading-none">
+                FraudGuard AI
+              </h1>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                {user?.email || "Analyst Workspace"}
+              </p>
+            </div>
+          </div>
 
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 transform border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 transition-transform md:static md:translate-x-0 ${
-          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <span className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center gap-2">
-            🛡️ FraudGuard AI
-          </span>
-          <button
-            className="md:hidden text-slate-500"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => token && fetchDashboard(token)}
+              aria-label="Refresh metrics"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 hover:border-sky-500/50 transition cursor-pointer"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDark((prev) => !prev)}
+              aria-label="Toggle theme"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 hover:border-sky-500/50 transition cursor-pointer"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-500 dark:text-rose-300 hover:bg-rose-500/20 transition cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Logout</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {/* Metrics Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 backdrop-blur-md">
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Total Transactions</span>
+              <Activity className="h-4 w-4 text-sky-500" />
+            </div>
+            <p className="text-3xl font-bold mt-2">
+              {summary?.total_transactions ?? 0}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 backdrop-blur-md">
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Suspicious Flagged</span>
+              <AlertTriangle className="h-4 w-4 text-rose-500" />
+            </div>
+            <p className="text-3xl font-bold mt-2 text-rose-500">
+              {summary?.suspicious_transactions ?? 0}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 backdrop-blur-md">
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Fraud Rate</span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            </div>
+            <p className="text-3xl font-bold mt-2">
+              {summary?.suspicious_percentage ?? 0}%
+            </p>
+          </div>
         </div>
 
-        <nav className="p-3 space-y-1">
-          {navItems.map((item) => {
-            const isActive = activePage === item.id;
-            return (
+        {/* Single Transaction Risk Scanner */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-6 backdrop-blur-md">
+          <div className="flex items-center gap-2 mb-5">
+            <Search className="h-5 w-5 text-sky-500" />
+            <h2 className="text-lg font-bold tracking-tight">
+              Single Transaction Risk Scanner
+            </h2>
+          </div>
+
+          <form
+            onSubmit={handleScan}
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"
+          >
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                Time (s)
+              </label>
+              <input
+                value={timeVal}
+                onChange={(e) => setTimeVal(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                Amount ($)
+              </label>
+              <input
+                value={amountVal}
+                onChange={(e) => setAmountVal(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                V1
+              </label>
+              <input
+                value={v1Val}
+                onChange={(e) => setV1Val(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                V2
+              </label>
+              <input
+                value={v2Val}
+                onChange={(e) => setV2Val(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                V3
+              </label>
+              <input
+                value={v3Val}
+                onChange={(e) => setV3Val(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                V4
+              </label>
+              <input
+                value={v4Val}
+                onChange={(e) => setV4Val(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div className="col-span-2 sm:col-span-3 lg:col-span-6 pt-2">
               <button
-                key={item.id}
-                onClick={() => {
-                  setActivePage(item.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition ${
-                  isActive
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                }`}
+                type="submit"
+                disabled={scanLoading}
+                className="rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-semibold px-6 py-2.5 text-sm shadow-lg shadow-sky-500/20 transition cursor-pointer disabled:opacity-60"
               >
-                <span>{item.icon}</span>
-                <span>{item.label}</span>
+                {scanLoading ? "Analyzing Transaction..." : "Run Risk Scan"}
               </button>
-            );
-          })}
-        </nav>
-      </aside>
+            </div>
+          </form>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <TopHeader
-          title={pageTitles[activePage]}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
-          activeEmail={activeEmail}
-          savedAccounts={savedAccounts}
-          onSwitchAccount={handleSwitchAccount}
-          onAddAccount={handleAddAccount}
-          onLogout={handleLogout}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
-        <main className="flex-1 p-6 max-w-6xl w-full mx-auto">
-          {dataLoading && (
-            <div className="mb-4 text-sm text-blue-600 dark:text-blue-400">
-              Syncing with backend...
+          {scanResult && (
+            <div className="mt-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span
+                  className={`text-xs font-bold uppercase px-2.5 py-1 rounded-full ${
+                    scanResult.prediction_label === "SUSPICIOUS"
+                      ? "bg-rose-500/15 text-rose-500"
+                      : "bg-emerald-500/15 text-emerald-500"
+                  }`}
+                >
+                  {scanResult.prediction_label}
+                </span>
+                <span className="text-sm font-semibold">
+                  Risk Score: {(scanResult.risk_score * 100).toFixed(2)}%
+                </span>
+              </div>
+              {scanResult.reasons && scanResult.reasons.length > 0 && (
+                <ul className="list-disc list-inside text-xs text-slate-600 dark:text-slate-300 space-y-1 pt-2">
+                  {scanResult.reasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
-
-          {activePage === "dashboard" && (
-            <>
-              <QuickActions onNavigate={setActivePage} />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Total Scanned
-                  </p>
-                  <p className="mt-2 text-3xl font-bold">
-                    {summary.total_scanned ?? 0}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Normal Transactions
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-emerald-600 dark:text-emerald-400">
-                    {summary.normal_count ?? 0}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Suspicious Flagged
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-red-600 dark:text-red-400">
-                    {summary.suspicious_count ?? 0}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Active ML Model
-                  </p>
-                  <p className="mt-2 text-2xl font-bold">
-                    {summary.model_name || "XGBoost"}
-                  </p>
-                </div>
-              </div>
-
-              <AnalyticsOverview
-                summary={summary}
-                alerts={alerts}
-                onViewAlerts={() => setActivePage("alerts")}
-              />
-            </>
-          )}
-
-          {activePage === "scanner" && (
-            <RiskScannerView
-              apiBaseUrl={API_BASE_URL}
-              token={token}
-              onScanComplete={() => fetchDashboardData(token)}
-            />
-          )}
-
-          {activePage === "batch" && (
-            <BatchUploadView
-              apiBaseUrl={API_BASE_URL}
-              token={token}
-              onUploadComplete={() => fetchDashboardData(token)}
-            />
-          )}
-
-          {activePage === "alerts" && <AlertsView alerts={alerts} />}
-        </main>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }
